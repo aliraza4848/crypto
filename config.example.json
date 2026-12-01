@@ -1,0 +1,19 @@
+{
+  "account_size": 10,
+  "risk_per_trade_pct": 0.5,
+  "max_position_pct": 100,
+  "auto_trade": {
+    "mode": "off",
+    "sides": ["LONG", "SHORT"],
+    "position_usdt": 5.5,
+    "leverage": 3,
+    "max_open": 1,
+    "max_loss_per_trade": 0.40,
+    "max_daily_loss": 0.80,
+    "max_total_loss": 3.0,
+    "max_hours": 192
+  },
+  "telegram_token": "",
+  "telegram_chat_id": "",
+  "port": 8765
+}

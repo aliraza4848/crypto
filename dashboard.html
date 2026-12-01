@@ -1,0 +1,48 @@
+<!doctype html><html lang="ur-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binance Wallet Scanner</title><style>
+:root{--bg:#f5f6f4;--card:#fff;--ink:#1a1f1c;--mut:#5f6963;--line:#dde2de;--up:#0b7a4b;--dn:#b3372f;--acc:#8a5a00}
+@media(prefers-color-scheme:dark){:root{--bg:#111513;--card:#191f1c;--ink:#e6ebe7;--mut:#93a097;--line:#2b342f;--up:#4cc78d;--dn:#f0847b;--acc:#e0b050}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px 16px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:26px 0 2px}.m{color:var(--mut)}
+#st{font-size:13px;font-weight:400}.stats{display:flex;flex-wrap:wrap;gap:8px 30px;margin:14px 0}.stats b{display:block;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+.box{background:var(--card);border:1px solid var(--line);border-radius:6px;overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 10px;text-align:left;border-top:1px solid var(--line);white-space:nowrap}
+th{border:0;color:var(--mut);font-weight:500;font-size:12px}td.w{white-space:normal;min-width:260px}.up{color:var(--up)}.dn{color:var(--dn)}
+.note{border:1px solid var(--acc);border-radius:6px;padding:8px 12px;background:var(--card)}.e{padding:12px;color:var(--mut)}</style></head><body><main>
+<h1>Binance Wallet Scanner <span class="m" id="st"></span></h1><div class="stats" id="stats"></div><div class="note" id="note"></div>
+<h2>Binance auto-trade</h2><div class="m" id="ls"></div><div class="box" id="lopen"></div><div class="box" id="lclosed"></div>
+<h2>Signals</h2><div class="m">Binance futures ke liye. Sirf wo coin jo har check pass kare; aksar khali rahega. TP1 par adha close, phir stop entry par.</div><div class="box" id="signals"></div>
+<h2>Chal rahe signals</h2><div class="box" id="open"></div>
+<h2>Support par khare coins</h2><div class="m">Bounce ho sakta hai, abhi confirm nahi. Ye trade signal nahi hai.</div><div class="box" id="near"></div>
+<h2>Zyada pump hue coins (short ke liye nazar mein)</h2><div class="m">Abhi short nahi. Jab wapas girna confirm ho aur checks pass hon, tab upar SHORT signal aayega.</div><div class="box" id="pumped"></div>
+<h2>Pump radar</h2><div class="m">Abhi tez uth rahe coins. Sirf khabar hai, peeche bhagna khatarnak hai.</div><div class="box" id="radar"></div>
+<h2>Reject hue setups aur wajah</h2><div class="box" id="watch"></div>
+<h2>Signals ke results</h2><div class="box" id="closed"></div></main>
+<script>
+const $=i=>document.getElementById(i),f=x=>x==null?"-":Number(Number(x).toPrecision(5)).toString(),pc=x=>(x>=0?"+":"")+Number(x).toFixed(1)+"%",
+tm=t=>new Date(t).toLocaleString([],{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+// token names come from the internet: text nodes only, never HTML
+function table(id,rows,cols,empty){const b=$(id);b.replaceChildren();
+ if(!rows.length){const d=document.createElement("div");d.className="e";d.textContent=empty;b.append(d);return}
+ const t=document.createElement("table"),h=t.insertRow();
+ cols.forEach(c=>{const x=document.createElement("th");x.textContent=c[0];h.append(x)});
+ rows.forEach(r=>{const tr=t.insertRow();cols.forEach(c=>{const td=tr.insertCell();td.textContent=c[1](r);if(c[2])td.className=c[2](r)})});b.append(t)}
+const sg=x=>x>=0?"up":"dn",plan=[["Side",r=>r.side,r=>r.side=="LONG"?"up":"dn"],["Coin",r=>r.coin],["Setup",r=>r.setup],["Score",r=>r.score.toFixed(0)],["Entry",r=>f(r.entry)],["Stop",r=>f(r.stop)+" ("+r.risk.toFixed(1)+"%)"],["TP1",r=>f(r.tp1)],["TP2",r=>f(r.tp2)]];
+async function go(){let d;try{d=await(await fetch("/api/state")).json()}catch(e){$("st").textContent="scanner band hai";return}
+ const i=d.info,k=d.market;
+ $("st").textContent=`${i.status} | ${i.scanned} Wallet coins | ${i.errors} errors`+(i.last_scan?` | scan ${tm(i.last_scan*1e3)}`:"");
+ const s=[["BTC",f(k.btc)],["BTC 24h",k.btc24==null?"-":pc(k.btc24)],["Market strength",k.breadth==null?"-":k.breadth.toFixed(0)+"%"],...["LONG","SHORT"].map(q=>[q+" results",d.stats[q].n+" ("+d.stats[q].wins+" jeete) "+d.stats[q].sum.toFixed(1)+"R"])];
+ $("stats").replaceChildren(...s.map(([a,b])=>{const e=document.createElement("div"),q=document.createElement("b");e.className="m";q.textContent=b;e.append(a,q);return e}));
+ $("note").textContent=`Backtest, unseen data (${d.span[0]} se ${d.span[1]}), fees aur funding ke baad. `+["LONG","SHORT"].map(q=>{const o=d.oos[q];return`${q}: ${o.n} trades, ${(o.win*100).toFixed(0)}% win, avg ${o.avgR.toFixed(2)}R (90% range ${o.lo.toFixed(2)} se ${o.hi.toFixed(2)})`}).join(". ")+`. Range mein nuqsan bhi hai, profit sabit nahi.`;
+ if(!d.live){$("ls").textContent="Purana scanner chal raha hai. Kaali window band kar ke run.bat dobara chalayein.";$("ls").className="dn"}const L=d.live||{status:$("ls").textContent,open:[],closed:[],total:0};$("ls").textContent=L.status+(L.stop?" | STOP file: nayi trade band":"")+(L.balance==null?"":` | balance ${L.balance.toFixed(2)} USDT | kul P/L ${L.total.toFixed(2)}`);
+ table("lopen",L.open,[["Side",r=>r.side,r=>r.side=="LONG"?"up":"dn"],["Coin",r=>r.symbol],["Qty",r=>r.qty],["Entry",r=>f(r.entry)],["SL",r=>f(r.sl_price)+(r.be?" (entry)":"")],["TP1",r=>f(r.tp1)+(r.be?" done":"")],["TP2",r=>f(r.tp2)],["State",r=>r.state]],"Koi asal trade khuli nahi.");
+ table("lclosed",L.closed,[["Waqt",r=>tm(r.closed*1e3)],["Side",r=>r.side],["Coin",r=>r.symbol],["Wajah",r=>r.why],["P/L USDT",r=>r.pnl.toFixed(3),r=>sg(r.pnl)]],"Koi trade band nahi hui.");
+ table("signals",d.signals,[["Waqt",r=>tm(r.t)],...plan,["Grade",r=>r.grade],["Auto-trade",r=>r.trade||"-",()=>"w"],["Wajah",r=>r.why,()=>"w"]],"Abhi koi coin sab checks pass nahi karta.");
+ table("watch",d.watch,[...plan.slice(0,6),["Fail hua",r=>r.checks.filter(c=>!c[1]).map(c=>c[0]+": "+c[2]).join(", "),()=>"w dn"],["Analysis",r=>r.why,()=>"w"],["Pass",r=>r.checks.filter(c=>c[1]).length+"/"+r.checks.length]],"Koi setup nahi.");
+ table("near",d.near,[["Coin",r=>r.coin],["Price",r=>f(r.price)],["Support",r=>f(r.lo)+" - "+f(r.hi)],["Touches",r=>r.touches],["Fasla",r=>r.dist.toFixed(2)+"%"],["RSI",r=>r.rsi.toFixed(0)],["Volume",r=>r.vr.toFixed(1)+"x"],["Buy flow",r=>r.flow.toFixed(2),r=>sg(r.flow)],["24h",r=>pc(r.chg24),r=>sg(r.chg24)]],"Koi coin support par nahi.");
+ table("pumped",d.pumped,[["Coin",r=>r.coin],["Price",r=>f(r.price)],["72h pump",r=>pc(r.pump),()=>"up"],["High se neeche",r=>r.off.toFixed(1)+"%"],["RSI",r=>r.rsi.toFixed(0)],["Funding",r=>r.funding.toFixed(3)+"%",r=>sg(r.funding)],["24h",r=>pc(r.chg24),r=>sg(r.chg24)],["Haalat",r=>r.below?"EMA20 se neeche":"abhi upar, EMA20 "+f(r.e20)]],"Koi coin itna pump nahi.");
+ table("radar",d.radar,[["Waqt",r=>tm(r.t*1e3)],["Coin",r=>r.coin],["Move",r=>pc(r.chg)+" / "+r.mins.toFixed(0)+" min",()=>"up"],["Volume",r=>r.flow.toFixed(0)+"x"],["Price",r=>f(r.price)],["24h",r=>pc(r.chg24),r=>sg(r.chg24)]],"Abhi koi pump nahi.");
+ table("open",d.open,[["Side",r=>r.side,r=>r.side=="LONG"?"up":"dn"],["Coin",r=>r.coin],["Setup",r=>r.setup],["Entry",r=>f(r.entry*r.ratio)],["Ab",r=>f(r.last*r.ratio)],["P/L",r=>pc((r.last/r.entry-1)*(r.side=="LONG"?100:-100)),r=>sg((r.last-r.entry)*(r.side=="LONG"?1:-1))],["Stop",r=>f(r.stop*r.ratio)],["TP1",r=>f(r.tp1*r.ratio)+(r.hit1?" done":"")],["TP2",r=>f(r.tp2*r.ratio)]],"Koi signal chal nahi raha.");
+ table("closed",d.closed,[["Waqt",r=>tm(r.closed*1e3)],["Coin",r=>r.coin],["Setup",r=>r.setup],["Side",r=>r.side],["Grade",r=>r.grade],["Result",r=>r.result],["R",r=>r.R.toFixed(2),r=>sg(r.R)]],"Abhi koi nahi.")}
+go();setInterval(go,10000)
+</script></body></html>

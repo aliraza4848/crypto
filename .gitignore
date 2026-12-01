@@ -1,0 +1,8 @@
+keys.json
+config.json
+live_trades.json*
+results.json*
+STOP
+data/
+__pycache__/
+*.log
