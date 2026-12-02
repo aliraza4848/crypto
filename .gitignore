@@ -6,3 +6,4 @@ STOP
 data/
 __pycache__/
 *.log
+coldflow.json*

@@ -1,4 +1,4 @@
-"""Binance Wallet coin scanner -> LONG / SHORT signals on Binance futures; executor.py trades them when enabled.
+"""Binance Wallet coin scanner -> LONG / SHORT signals on Binance futures. Signals only: no API keys, no orders.
 Every signal is followed on real prices afterwards so its true result is recorded."""
 import asyncio
 import json
@@ -13,8 +13,8 @@ import pandas as pd
 from aiohttp import web
 
 import engine as E
+from coldwatch import ColdWatch
 from exchanges import Alpha, Binance, BinancePerp, universe
-from executor import Executor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -41,8 +41,8 @@ class Scanner:
     def __init__(self, session):
         self.s = session
         self.V = dict(spot=Binance(session), perp=BinancePerp(session), alpha=Alpha(session))
-        self.ex = Executor(session, CFG["auto_trade"], self.notify)
         self.st = load_state()
+        self.cold = ColdWatch(session, CFG.get("cold_wallets", []), self.notify)
         self.U, self.zones = {}, {}
         self.signals, self.watch, self.near, self.radar = [], [], [], deque(maxlen=40)
         self.hist, self.market, self.info = {}, {}, dict(status="starting", errors=0, scanned=0)
@@ -133,14 +133,9 @@ class Scanner:
             v = self.view(p)
             if not await self.track(p, v, U[p["coin"]]):
                 continue
-            try:
-                v["trade"] = await self.ex.open(U[p["coin"]]["sym"], p["side"], p["fill"], p["stop"])
-            except Exception as ex:
-                traceback.print_exc()
-                v["trade"] = f"error: {type(ex).__name__}"
             self.signals.insert(0, v)
             await self.notify(f"{v['side']} {v['coin']} grade {v['grade']} - {v['setup']}  entry {v['entry']:.6g}  stop {v['stop']:.6g} "
-                              f"({v['risk']:.1f}%)  TP1 {v['tp1']:.6g}  TP2 {v['tp2']:.6g}  size ${v['size']:.0f}  max leverage {v['lev']}x\n{v['trade']}\nWajah: {v['why']}")
+                              f"({v['risk']:.1f}%)  TP1 {v['tp1']:.6g}  TP2 {v['tp2']:.6g}  size ${v['size']:.0f}  max leverage {v['lev']}x\nWajah: {v['why']}")
         self.signals = self.signals[:50]
         self.info.update(status="live", errors=errors, scanned=len(zones), last_scan=time.time(), found=len(found))
         print(f"scan: {len(zones)} wallet coins, {len(found)} setups, {len(sig)} passed, {errors} errors", flush=True)
@@ -156,7 +151,7 @@ class Scanner:
         return f"{z}RSI {x['rsi']:.0f}, volume {x['vr']:.1f}x, 4h trend {x['h1s']:+.1f}%, upar resistance tak {x['room_r']:.1f}R jagah"
 
     def view(self, p):
-        """Levels as shown to the user, converted to Gate.io's price. Size: lose about risk_per_trade_pct at the stop."""
+        """Levels as shown to the user. Size: lose about risk_per_trade_pct at the stop."""
         g = p.get("ratio", 1)
         loss = p["risk_pct"] / 100 + E.COST
         size = min(CFG["account_size"] * CFG["risk_per_trade_pct"] / 100 / loss, CFG["account_size"] * CFG["max_position_pct"] / 100)
@@ -329,14 +324,6 @@ class Scanner:
                 traceback.print_exc()
             await asyncio.sleep(20)
 
-    async def trade_loop(self):
-        while True:
-            try:
-                await self.ex.manage()
-            except Exception:
-                traceback.print_exc()
-            await asyncio.sleep(8)
-
     async def api(self, _):
         c = self.st["closed"]
         stats = {}
@@ -345,8 +332,8 @@ class Scanner:
             stats[side] = dict(n=len(d), wins=sum(r > 0 for r in d), sum=float(sum(d)))
         return web.json_response(dict(info=self.info, market=self.market, signals=self.signals, watch=self.watch, near=self.near,
                                       pumped=self.pumped, radar=list(self.radar), open=self.st["open"], closed=c[-40:][::-1],
-                                      stats=stats, oos=MODEL["oos_side"], span=MODEL["oos_span"], account=CFG["account_size"], live=self.ex.view(),
-                                      risk=CFG["risk_per_trade_pct"]))
+                                      stats=stats, oos=MODEL["oos_side"], span=MODEL["oos_span"], account=CFG["account_size"],
+                                      risk=CFG["risk_per_trade_pct"], cold=self.cold.view()))
 
 
 async def home(_):
@@ -363,7 +350,7 @@ async def main():
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", CFG["port"]).start()
         print(f"Dashboard: http://127.0.0.1:{CFG['port']}", flush=True)
-        await asyncio.gather(sc.scan_loop(), sc.tick_loop(), sc.trade_loop())
+        await asyncio.gather(sc.scan_loop(), sc.tick_loop(), sc.cold.loop())
 
 
 if __name__ == "__main__":

@@ -2,18 +2,25 @@
   "account_size": 10,
   "risk_per_trade_pct": 0.5,
   "max_position_pct": 100,
-  "auto_trade": {
-    "mode": "off",
-    "sides": ["LONG", "SHORT"],
-    "position_usdt": 5.5,
-    "leverage": 3,
-    "max_open": 1,
-    "max_loss_per_trade": 0.40,
-    "max_daily_loss": 0.80,
-    "max_total_loss": 3.0,
-    "max_hours": 192
-  },
   "telegram_token": "",
   "telegram_chat_id": "",
-  "port": 8765
+  "port": 8765,
+  "cold_wallets": [
+    {
+      "name": "Binance cold (0x5a52)",
+      "address": "0x5a52E96BAcdaBb82fd05763E25335261B270Efcb",
+      "chains": [
+        "56",
+        "1",
+        "8453"
+      ]
+    },
+    {
+      "name": "Binance cold (Solana 9WzD)",
+      "address": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+      "chains": [
+        "CT_501"
+      ]
+    }
+  ]
 }
