@@ -28,6 +28,9 @@ MODEL = json.load(open(P("model.json"), encoding="utf8"))
 HOUR = 3600
 FEE = E.COST / 2                       # per side, same cost as the backtest
 MAX_AGE_MIN = 20                       # a signal older than this is not traded
+# Pump radar on 1-minute candles: last 3 minutes up >= 1.5%, volume >= 5x the normal minute, buyers >= 60%.
+# Tested on 25h of data: it catches pumps as they start, but afterwards 28% went +3% first and 36% went -2% first.
+RADAR_MOVE, RADAR_VOL, RADAR_BUY = 1.5, 5.0, 0.60
 
 
 def load_state():
@@ -44,7 +47,8 @@ class Scanner:
         self.st = load_state()
         self.cold = ColdWatch(session, CFG.get("cold_wallets", []), self.notify)
         self.U, self.zones = {}, {}
-        self.signals, self.watch, self.near, self.radar = [], [], [], deque(maxlen=40)
+        self.signals, self.watch, self.near = [], [], []
+        self.radar = self.st.setdefault("radar", [])
         self.hist, self.market, self.info = {}, {}, dict(status="starting", errors=0, scanned=0)
         self.funding, self.lock, self.pumped = {}, asyncio.Lock(), []
 
@@ -274,17 +278,7 @@ class Scanner:
             x = T[u["venue"]].get(b)
             if not x or x["price"] <= 0:
                 continue
-            h = self.hist.setdefault(b, deque(maxlen=30))
-            h.append((now, x["price"], x["vol24"]))
-            old = next((q for q in h if now - q[0] <= 320), None)
-            if old and now - old[0] > 120:
-                mins = (now - old[0]) / 60
-                chg = (x["price"] / old[1] - 1) * 100
-                # 24h volume is rolling, so this is a LOWER bound on fresh volume
-                flow = (x["vol24"] - old[2]) / mins / max(x["vol24"] / 1440, 1)
-                if chg >= 2.5 and flow >= 4 and x["vol24"] > 1e6 and not any(r["coin"] == b and now - r["t"] < 1800 for r in self.radar):
-                    self.radar.appendleft(dict(coin=b, t=now, chg=chg, mins=mins, flow=flow, price=x["price"], chg24=x["chg24"]))
-                    await self.notify(f"PUMP RADAR {b} {chg:+.1f}% in {mins:.0f} min, volume {flow:.0f}x (info only, not a buy signal)")
+            u["vol_now"], u["chg_now"] = x["vol24"], x["chg24"]
             z = self.zones.get(b)
             if z and x["vol24"] > 1e6 and max(z["hi72"], x["price"]) / z["lo72"] >= 1.3 and x["price"] / z["lo72"] >= 1.2:
                 top = max(z["hi72"], x["price"])
@@ -300,6 +294,55 @@ class Scanner:
         self.near = sorted(near, key=lambda q: (-q["touches"], q["dist"]))[:25]
         self.pumped = sorted(pumped, key=lambda q: -q["pump"])[:20]
         self.info["tick"] = now
+
+    async def radar_scan(self):
+        """Read the last hour of 1-minute candles of every coin; alert when a pump is starting, and record what happened next."""
+        coins = [(b, u) for b, u in self.U.items() if u["wallet"] and u["venue"] == "perp" and u.get("vol_now", u["vol24"]) >= 1e6]
+        gate = asyncio.Semaphore(10)
+
+        async def one(b, u):
+            async with gate:
+                try:
+                    return b, u, await self.V["perp"].klines(u["sym"], "1m", 64)
+                except Exception:
+                    return b, u, None
+
+        now, changed = time.time(), False
+        for b, u, k in await asyncio.gather(*(one(b, u) for b, u in coins)):
+            if k is None or len(k) < 64:
+                continue
+            t, o, h, l, c, v, tb = k.T
+            for r in self.radar:                                 # outcome of earlier alerts on this coin
+                if r["coin"] != b or r.get("done"):
+                    continue
+                for key, mins in (("15", 15), ("60", 60)):
+                    m = (t >= r["bar"] + 60000) & (t < r["bar"] + 60000 + mins * 60000)
+                    if m.any():
+                        r["up" + key] = float((h[m].max() / r["price"] - 1) * 100)
+                        r["dn" + key] = float((l[m].min() / r["price"] - 1) * 100)
+                r["now"] = float((c[-1] / r["price"] - 1) * 100)
+                if now - r["t"] > 61 * 60:
+                    r["done"] = True
+                changed = True
+            base = float(np.median(v[-63:-3]))
+            v3 = float(v[-3:].sum())                             # includes the minute still forming: faster alert
+            vr = v3 / 3 / max(base, 1e-9)
+            chg = float((c[-1] / o[-3] - 1) * 100)
+            buy = float(np.nansum(tb[-3:]) / max(v3, 1e-9)) if not np.isnan(tb[-3:]).all() else 0.5
+            if chg < RADAR_MOVE or vr < RADAR_VOL or buy < RADAR_BUY:
+                continue
+            if any(r["coin"] == b and now - r["t"] < 1800 for r in self.radar):
+                continue
+            hi24 = float(h.max())
+            r = dict(coin=b, t=now, bar=float(t[-1]), price=float(c[-1]), chg=chg, vol=vr, buy=buy * 100,
+                     chg24=float(u.get("chg_now", u.get("chg24", 0))), fund=self.funding.get(u["perp"]))
+            self.radar.insert(0, r)
+            changed = True
+            await self.notify(f"PUMP RADAR {b}: {chg:+.1f}% 3 min mein, volume {vr:.0f}x, buyers {buy * 100:.0f}%, price {c[-1]:.6g}. "
+                              f"Ye pump shuru hone ki khabar hai, aage jaane ki guarantee nahi.")
+        del self.radar[200:]
+        if changed:
+            self.save()
 
     async def scan_loop(self):
         fails = 0
@@ -319,10 +362,18 @@ class Scanner:
             try:
                 if self.U:
                     await self.tick()
+                    await self.radar_scan()
                 await self.manage()
             except Exception:
                 traceback.print_exc()
             await asyncio.sleep(20)
+
+    def radar_stats(self):
+        d = [r for r in self.radar if r.get("done") and "up60" in r]
+        if not d:
+            return dict(n=0)
+        return dict(n=len(d), up3=sum(r["up60"] >= 3 for r in d), dn2=sum(r["dn60"] <= -2 for r in d),
+                    end=float(np.mean([r["now"] for r in d])))
 
     async def api(self, _):
         c = self.st["closed"]
@@ -331,7 +382,7 @@ class Scanner:
             d = [x["R"] for x in c if x["side"] == side]
             stats[side] = dict(n=len(d), wins=sum(r > 0 for r in d), sum=float(sum(d)))
         return web.json_response(dict(info=self.info, market=self.market, signals=self.signals, watch=self.watch, near=self.near,
-                                      pumped=self.pumped, radar=list(self.radar), open=self.st["open"], closed=c[-40:][::-1],
+                                      pumped=self.pumped, radar=self.radar[:60], radar_stats=self.radar_stats(), open=self.st["open"], closed=c[-40:][::-1],
                                       stats=stats, oos=MODEL["oos_side"], span=MODEL["oos_span"], account=CFG["account_size"],
                                       risk=CFG["risk_per_trade_pct"], cold=self.cold.view()))
 

@@ -8,15 +8,16 @@ main{max-width:1200px;margin:auto;padding:20px 16px}h1{font-size:20px;margin:0}h
 .box{background:var(--card);border:1px solid var(--line);border-radius:6px;overflow-x:auto;margin-top:8px}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 10px;text-align:left;border-top:1px solid var(--line);white-space:nowrap}
 th{border:0;color:var(--mut);font-weight:500;font-size:12px}td.w{white-space:normal;min-width:260px}.up{color:var(--up)}.dn{color:var(--dn)}
+button{font:inherit;font-size:12px;font-weight:400;margin-left:10px;padding:3px 10px;border-radius:5px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 .note{border:1px solid var(--acc);border-radius:6px;padding:8px 12px;background:var(--card)}.e{padding:12px;color:var(--mut)}</style></head><body><main>
 <h1>Binance Wallet Scanner <span class="m" id="st"></span></h1><div class="stats" id="stats"></div><div class="note" id="note"></div>
+<h2>Pump radar <button id="bell" type="button">Alert awaz on karein</button></h2><div class="m" id="rs"></div><div class="box" id="radar"></div>
 <h2>Binance cold wallet mein gaye coins</h2><div class="m" id="cs"></div><div class="box" id="cold"></div>
 <h2>Cold wallet mein maujood Binance Wallet coins</h2><div class="m">Abhi in cold wallets mein kitna para hai. Sirf $1,000 se zyada.</div><div class="box" id="hold"></div>
 <h2>Signals</h2><div class="m">Binance futures ke liye. Sirf wo coin jo har check pass kare; aksar khali rahega. TP1 par adha close, phir stop entry par.</div><div class="box" id="signals"></div>
 <h2>Chal rahe signals</h2><div class="box" id="open"></div>
 <h2>Support par khare coins</h2><div class="m">Bounce ho sakta hai, abhi confirm nahi. Ye trade signal nahi hai.</div><div class="box" id="near"></div>
 <h2>Zyada pump hue coins (short ke liye nazar mein)</h2><div class="m">Abhi short nahi. Jab wapas girna confirm ho aur checks pass hon, tab upar SHORT signal aayega.</div><div class="box" id="pumped"></div>
-<h2>Pump radar</h2><div class="m">Abhi tez uth rahe coins. Sirf khabar hai, peeche bhagna khatarnak hai.</div><div class="box" id="radar"></div>
 <h2>Reject hue setups aur wajah</h2><div class="box" id="watch"></div>
 <h2>Signals ke results</h2><div class="box" id="closed"></div></main>
 <script>
@@ -43,8 +44,19 @@ async function go(){let d;try{d=await(await fetch("/api/state")).json()}catch(e)
  table("watch",d.watch,[...plan.slice(0,6),["Fail hua",r=>r.checks.filter(c=>!c[1]).map(c=>c[0]+": "+c[2]).join(", "),()=>"w dn"],["Analysis",r=>r.why,()=>"w"],["Pass",r=>r.checks.filter(c=>c[1]).length+"/"+r.checks.length]],"Koi setup nahi.");
  table("near",d.near,[["Coin",r=>r.coin],["Price",r=>f(r.price)],["Support",r=>f(r.lo)+" - "+f(r.hi)],["Touches",r=>r.touches],["Fasla",r=>r.dist.toFixed(2)+"%"],["RSI",r=>r.rsi.toFixed(0)],["Volume",r=>r.vr.toFixed(1)+"x"],["Buy flow",r=>r.flow.toFixed(2),r=>sg(r.flow)],["24h",r=>pc(r.chg24),r=>sg(r.chg24)]],"Koi coin support par nahi.");
  table("pumped",d.pumped,[["Coin",r=>r.coin],["Price",r=>f(r.price)],["72h pump",r=>pc(r.pump),()=>"up"],["High se neeche",r=>r.off.toFixed(1)+"%"],["RSI",r=>r.rsi.toFixed(0)],["Funding",r=>r.funding.toFixed(3)+"%",r=>sg(r.funding)],["24h",r=>pc(r.chg24),r=>sg(r.chg24)],["Haalat",r=>r.below?"EMA20 se neeche":"abhi upar, EMA20 "+f(r.e20)]],"Koi coin itna pump nahi.");
- table("radar",d.radar,[["Waqt",r=>tm(r.t*1e3)],["Coin",r=>r.coin],["Move",r=>pc(r.chg)+" / "+r.mins.toFixed(0)+" min",()=>"up"],["Volume",r=>r.flow.toFixed(0)+"x"],["Price",r=>f(r.price)],["24h",r=>pc(r.chg24),r=>sg(r.chg24)]],"Abhi koi pump nahi.");
+ const RS=d.radar_stats||{n:0},mv=(u,n)=>u==null?"abhi...":"▲"+Math.max(u,0).toFixed(1)+"% ▼"+Math.abs(Math.min(n,0)).toFixed(1)+"%";
+ $("rs").textContent="1-minute candles, har 20 second. Alert: 3 minute mein 1.5%+ tezi, volume 5x+, buyers 60%+. Pump shuru hone par aata hai, pehle nahi; aage jaane ki guarantee nahi."+(RS.n?` Ab tak ${RS.n} alerts mein se ${RS.up3} ne 60 min mein +3% chhuya, ${RS.dn2} ne -2%; 60 min baad avg ${pc(RS.end)}.`:"");
+ table("radar",d.radar,[["Waqt",r=>tm(r.t*1e3)],["Coin",r=>r.coin],["Price",r=>f(r.price)],["3 min",r=>pc(r.chg),()=>"up"],["Volume",r=>r.vol.toFixed(0)+"x"],["Buyers",r=>r.buy.toFixed(0)+"%"],["24h",r=>pc(r.chg24),r=>sg(r.chg24)],["15 min mein",r=>mv(r.up15,r.dn15)],["60 min mein",r=>mv(r.up60,r.dn60)],["Abhi",r=>r.now==null?"-":pc(r.now),r=>sg(r.now||0)]],"Abhi koi pump shuru nahi hua.");
+ alertNew(d.radar);
  table("open",d.open,[["Side",r=>r.side,r=>r.side=="LONG"?"up":"dn"],["Coin",r=>r.coin],["Setup",r=>r.setup],["Entry",r=>f(r.entry*r.ratio)],["Ab",r=>f(r.last*r.ratio)],["P/L",r=>pc((r.last/r.entry-1)*(r.side=="LONG"?100:-100)),r=>sg((r.last-r.entry)*(r.side=="LONG"?1:-1))],["Stop",r=>f(r.stop*r.ratio)],["TP1",r=>f(r.tp1*r.ratio)+(r.hit1?" done":"")],["TP2",r=>f(r.tp2*r.ratio)]],"Koi signal chal nahi raha.");
  table("closed",d.closed,[["Waqt",r=>tm(r.closed*1e3)],["Coin",r=>r.coin],["Setup",r=>r.setup],["Side",r=>r.side],["Grade",r=>r.grade],["Result",r=>r.result],["R",r=>r.R.toFixed(2),r=>sg(r.R)]],"Abhi koi nahi.")}
+// sound + browser notification for new radar alerts (needs one click, browsers block sound before that)
+let seen=null,armed=false,ctx=null;
+$("bell").onclick=async()=>{ctx=ctx||new AudioContext();await ctx.resume();armed=true;beep();
+ if("Notification" in window&&Notification.permission==="default")await Notification.requestPermission();$("bell").textContent="Alert awaz on hai"};
+function beep(){if(!ctx)return;const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.35)}
+function alertNew(R){const top=R.length?R[0].t:0;if(seen===null){seen=top;return}
+ const fresh=R.filter(r=>r.t>seen);seen=Math.max(seen,top);if(!fresh.length||!armed)return;beep();
+ if("Notification" in window&&Notification.permission==="granted")fresh.forEach(r=>new Notification("Pump radar: "+r.coin,{body:pc(r.chg)+" 3 min mein, volume "+r.vol.toFixed(0)+"x, price "+f(r.price)}))}
 go();setInterval(go,10000)
 </script></body></html>
