@@ -3,6 +3,11 @@
 Scans Binance Wallet (Alpha) coins on Binance USDT-M futures for support-bounce LONGs and after-pump SHORTs.
 Signals only: it never places orders. A profitable edge is **not proven**; expect losses.
 
+## Online
+
+https://aliraza4848.github.io/crypto/ runs the same scanner in your browser (Pyodide) while the page is open.
+Solana cold wallets are skipped there because Solana's free public server blocks browser requests.
+
 ## Setup
 
 1. `pip install -r requirements.txt`

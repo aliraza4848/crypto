@@ -7,3 +7,4 @@ data/
 __pycache__/
 *.log
 coldflow.json*
+_site/
